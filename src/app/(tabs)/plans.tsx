@@ -8,6 +8,7 @@ import { Screen } from '@/components/Screen';
 import { SearchBox } from '@/components/SearchBox';
 import { useAuth } from '@/context/AuthContext';
 import { showError } from '@/lib/errors';
+import { toast } from '@/lib/feedback';
 import { supabase } from '@/lib/supabase';
 import { useTheme } from '@/theme/ThemeContext';
 
@@ -35,6 +36,7 @@ export default function PlansScreen() {
         .from('plans')
         .select('id, name, schedule_type, plan_days(count)')
         .eq('owner_id', userId) // RLS also lets public plans through, here we want only mine
+        .eq('is_draft', false)
         .order('created_at', { ascending: false }),
       supabase.from('user_active_plans').select('plan_id').maybeSingle(),
     ]);
@@ -47,23 +49,35 @@ export default function PlansScreen() {
   // Reload every time the screen comes back into focus (e.g. after editing a plan)
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
-  // The editor saves every change right away, so it needs a real plan row. It opens as a draft:
-  // it is named on "Create plan" and deleted again when the user backs out.
+  // The editor saves every change right away, so it needs a real plan row: a draft
+  // (is_draft = true) that becomes a plan on "Create plan". An unfinished draft is reopened,
+  // so there is never more than one per user.
   async function startNewPlan() {
-    if (isStartingPlan) return;
+    if (!userId || isStartingPlan) return;
     setIsStartingPlan(true);
-    const { data, error } = await supabase
-      .from('plans')
-      .insert({ name: 'New plan', schedule_type: 'rotation' })
+    const draftId = (await findDraftId(userId)) ?? (await createDraft());
+    setIsStartingPlan(false);
+    if (draftId) router.push(`/plan/${draftId}`);
+  }
+
+  async function findDraftId(ownerId: string): Promise<string | null> {
+    const { data } = await supabase.from('plans').select('id')
+      .eq('owner_id', ownerId).eq('is_draft', true).limit(1).maybeSingle();
+    if (data) toast('info', 'Continuing your unfinished plan');
+    return data?.id ?? null;
+  }
+
+  async function createDraft(): Promise<string | null> {
+    const { data, error } = await supabase.from('plans')
+      .insert({ name: '', schedule_type: 'rotation', is_draft: true })
       .select('id')
       .single();
     if (error) {
-      setIsStartingPlan(false);
-      return showError(error, 'Could not start a new plan');
+      showError(error, 'Could not start a new plan');
+      return null;
     }
     await supabase.from('plan_days').insert({ plan_id: data.id, position: 0, name: 'Day 1', is_rest: false });
-    setIsStartingPlan(false);
-    router.push({ pathname: '/plan/[id]', params: { id: data.id, isNew: '1' } });
+    return data.id;
   }
 
   const visiblePlans = sortActiveFirst(filterByName(plans, query), activeId);

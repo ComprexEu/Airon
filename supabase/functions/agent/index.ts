@@ -246,7 +246,8 @@ async function runTool(
       const [{ data: plans, error }, { data: active }] = await Promise.all([
         db.from('plans')
           .select('id, name, schedule_type, plan_days(name, position, is_rest, day_of_week, plan_day_exercises(position, sets, reps_min, reps_max, exercises(id, name, muscle_group)))')
-          .eq('owner_id', userId),
+          .eq('owner_id', userId)
+          .eq('is_draft', false),
         db.from('user_active_plans').select('plan_id, started_on').maybeSingle(),
       ]);
       if (error) return { error: error.message };

@@ -248,6 +248,7 @@ export type Database = {
           description: string | null
           goal: string | null
           id: string
+          is_draft: boolean
           is_featured: boolean
           level: string | null
           name: string
@@ -261,6 +262,7 @@ export type Database = {
           description?: string | null
           goal?: string | null
           id?: string
+          is_draft?: boolean
           is_featured?: boolean
           level?: string | null
           name: string
@@ -274,6 +276,7 @@ export type Database = {
           description?: string | null
           goal?: string | null
           id?: string
+          is_draft?: boolean
           is_featured?: boolean
           level?: string | null
           name?: string

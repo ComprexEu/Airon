@@ -25,16 +25,17 @@ function todayLocal(): string {
 }
 
 export default function PlanEditor() {
-  // isNew: the plan was just made by "New plan" and stays a draft until "Create plan"
-  const { id, isNew } = useLocalSearchParams<{ id: string; isNew?: string }>();
+  const { id } = useLocalSearchParams<{ id: string }>();
   const { session } = useAuth();
   const userId = session?.user.id;
   const [plan, setPlan] = useState<Plan | null>(null);
   const [days, setDays] = useState<DayWithExercises[]>([]);
   const [name, setName] = useState('');
-  const [isDraft, setIsDraft] = useState(isNew === '1');
   const [isCreating, setIsCreating] = useState(false);
+  const [isLeaving, setIsLeaving] = useState(false);
   const hasLoadedName = useRef(false);
+  // A draft comes from "New plan" and becomes a real plan on "Create plan"
+  const isDraft = (plan?.is_draft ?? false) && !isLeaving;
 
   const load = useCallback(async () => {
     const { data, error } = await supabase.from('plans').select(PLAN_WITH_DAYS).eq('id', id).single();
@@ -42,10 +43,10 @@ export default function PlanEditor() {
     const { plan_days, ...planRow } = data;
     setPlan(planRow);
     // only on the first load: a reload after the exercise picker must not overwrite a name still being typed
-    if (!hasLoadedName.current) setName(isNew === '1' ? '' : planRow.name);
+    if (!hasLoadedName.current) setName(planRow.name);
     hasLoadedName.current = true;
     setDays(sortDays(plan_days));
-  }, [id, isNew]);
+  }, [id]);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
@@ -119,7 +120,7 @@ export default function PlanEditor() {
     if (!isConfirmed) return;
     const { error } = await supabase.from('plans').delete().eq('id', id); // days and exercises go by cascade
     if (error) return showError(error, 'Could not discard the plan');
-    setIsDraft(false);
+    setIsLeaving(true);
     leave();
   }
 
@@ -132,17 +133,18 @@ export default function PlanEditor() {
     const trimmedName = name.trim();
     if (!trimmedName) return toast('info', 'Name your plan', 'For example "Upper / Lower" or "Push Pull Legs".');
     setIsCreating(true);
-    const { error } = await supabase.from('plans').update({ name: trimmedName }).eq('id', id);
+    const { error } = await supabase.from('plans').update({ name: trimmedName, is_draft: false }).eq('id', id);
     setIsCreating(false);
     if (error) return showError(error, 'Could not create the plan');
-    setIsDraft(false);
+    setIsLeaving(true);
     toast('success', 'Plan created', 'Set it as active to see it on the Today tab.');
     leaveDraft();
   }
 
+  // Saved in a draft too, so a draft reopened later keeps its name
   function saveNameIfChanged() {
     const trimmedName = name.trim();
-    if (!isDraft && trimmedName && trimmedName !== plan?.name) updatePlan({ name: trimmedName });
+    if (trimmedName && trimmedName !== plan?.name) updatePlan({ name: trimmedName });
   }
 
   if (!plan) return null;
