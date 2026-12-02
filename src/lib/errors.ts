@@ -1,4 +1,4 @@
-import { Alert } from 'react-native';
+import { toast } from './feedback';
 
 /** Turns technical Supabase / network errors into messages a user understands. */
 export function friendlyMessage(error: unknown): string {
@@ -16,5 +16,5 @@ export function friendlyMessage(error: unknown): string {
 
 /** One way to show errors in the whole app. */
 export function showError(error: unknown, title = 'Something went wrong') {
-  Alert.alert(title, friendlyMessage(error));
+  toast('error', title, friendlyMessage(error));
 }

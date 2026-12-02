@@ -2,12 +2,13 @@ import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Pressable, TextInput, View } from 'react-native';
+import { Pressable, TextInput, View } from 'react-native';
 import { AppText } from '@/components/AppText';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { Screen } from '@/components/Screen';
 import { showError } from '@/lib/errors';
+import { toast } from '@/lib/feedback';
 import { supabase } from '@/lib/supabase';
 import { AdvanceMode, getCurrentDay, ScheduleType } from '@/logic/rotation';
 import { useTheme } from '@/theme/ThemeContext';
@@ -190,27 +191,28 @@ export default function TodayScreen() {
 
     await AsyncStorage.removeItem(DRAFT_KEY).catch(() => {}); // saved for real, the draft is no longer needed
     setSaving(false);
+    if (withSets) toast('success', 'Workout saved', 'Nice work!');
+    else toast('success', 'Rest day logged');
     load(); // the cycle moves on to the next day
   }
 
   function finishWorkout() {
     const done = Object.values(entries).flat().filter((s) => s.done);
-    if (done.length === 0) return Alert.alert('No sets', 'Tick at least one completed set.');
+    if (done.length === 0) return toast('info', 'No sets', 'Tick at least one completed set.');
     // weight may be 0 (bodyweight exercises), reps may not
     if (done.some((s) => !(parseInt(s.reps, 10) > 0))) {
-      return Alert.alert('Missing reps', 'Enter the number of reps for every ticked set.');
+      return toast('info', 'Missing reps', 'Enter the number of reps for every ticked set.');
     }
     saveSession(true);
   }
 
   // ---------- Views ----------
 
-  if (loading) return <Screen><AppText muted>Loading…</AppText></Screen>;
+  if (loading) return <Screen title="Today"><AppText muted>Loading…</AppText></Screen>;
 
   if (!plan) {
     return (
-      <Screen>
-        <AppText variant="title">Today</AppText>
+      <Screen title="Today">
         <AppText muted>You have no active plan. Pick a plan and set it as active.</AppText>
         <Button title="Go to plans" onPress={() => router.push('/plans')} />
       </Screen>
@@ -219,9 +221,8 @@ export default function TodayScreen() {
 
   if (!day) {
     return (
-      <Screen>
-        <AppText variant="small" muted>{plan.name}</AppText>
-        <AppText variant="title">Day off</AppText>
+      <Screen title="Today" subtitle={plan.name}>
+        <AppText style={dayTitleStyle}>Day off</AppText>
         <AppText muted>There is no workout in &quot;{plan.name}&quot; today.</AppText>
       </Screen>
     );
@@ -230,9 +231,8 @@ export default function TodayScreen() {
   // A weekly or calendar plan shows the same day again after logging it, so there is nothing more to do today
   if (doneToday && !byCompletion) {
     return (
-      <Screen>
-        <AppText variant="small" muted>{plan.name}</AppText>
-        <AppText variant="title">{day.name}</AppText>
+      <Screen title="Today" subtitle={plan.name}>
+        <AppText style={dayTitleStyle}>{day.name}</AppText>
         <Card>
           <AppText variant="heading">Workout logged</AppText>
           <AppText muted>Today&apos;s workout is saved. See you next time.</AppText>
@@ -242,9 +242,8 @@ export default function TodayScreen() {
   }
 
   return (
-    <Screen>
-      <AppText variant="small" muted>{plan.name}</AppText>
-      <AppText variant="title">{day.name}</AppText>
+    <Screen title="Today" subtitle={plan.name}>
+      <AppText style={dayTitleStyle}>{day.name}</AppText>
 
       {doneToday && (
         <Card><AppText>Today&apos;s workout is already logged. Below is the next day of the plan.</AppText></Card>
@@ -286,6 +285,9 @@ export default function TodayScreen() {
     </Screen>
   );
 }
+
+/** "Upper A", "Day off" – the day name under the screen header. */
+const dayTitleStyle = { fontFamily: 'Inter_700Bold', fontSize: 22 };
 
 // ---------- One set row ----------
 

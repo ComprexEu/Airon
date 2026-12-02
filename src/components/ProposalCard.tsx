@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { showError } from '@/lib/errors';
+import { toast } from '@/lib/feedback';
 import { supabase } from '@/lib/supabase';
 import { useTheme } from '@/theme/ThemeContext';
 import { AppText } from './AppText';
@@ -48,6 +49,7 @@ export function ProposalCard({ proposalId }: { proposalId: string }) {
     setBusy(null);
     if (error) return showError(error, 'Could not apply the proposal');
     setStatus('accepted');
+    toast('success', 'Plan saved', 'The proposal was applied to your plans.');
     router.push(`/plan/${planId}`); // show the new or updated plan right away
   }
 
@@ -66,7 +68,7 @@ export function ProposalCard({ proposalId }: { proposalId: string }) {
     <View style={{ padding: 14, gap: 10, borderRadius: 16, borderWidth: 1.5, borderColor: t.accent, backgroundColor: t.surface }}>
       <View style={{ gap: 4 }}>
         <AppText variant="small" style={{ color: t.accent, fontFamily: 'Inter_600SemiBold' }}>
-          {isChange ? 'PROPOSED CHANGES' : 'NEW PLAN'} · {weekly ? 'Weekly' : 'Rotation'}
+          {isChange ? 'Proposed changes' : 'New plan'} · {weekly ? 'Weekly' : 'Rotation'}
         </AppText>
         <AppText variant="heading">{plan.name ?? 'Plan'}</AppText>
         {plan.summary ? <AppText muted>{plan.summary}</AppText> : null}

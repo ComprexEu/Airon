@@ -1,11 +1,13 @@
+import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { FlatList, Pressable, View } from 'react-native';
+import { FlatList, Pressable, ScrollView, View } from 'react-native';
 import { AppText } from '@/components/AppText';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { useAuth } from '@/context/AuthContext';
 import { showError } from '@/lib/errors';
+import { toast } from '@/lib/feedback';
 import { supabase } from '@/lib/supabase';
 import { useTheme } from '@/theme/ThemeContext';
 
@@ -35,6 +37,18 @@ const LEVELS: Option[] = [
   { value: 'intermediate', label: 'Intermediate' },
   { value: 'advanced', label: 'Advanced' },
 ];
+
+/** 'hypertrophy' -> 'Muscle' */
+function optionLabel(options: Option[], value: string | null): string | null {
+  if (!value) return null;
+  return options.find((o) => o.value === value)?.label ?? value;
+}
+
+/** "Muscle · Beginner · Rotation" */
+function planDetails(plan: ExplorePlan): string {
+  const scheduleLabel = plan.schedule_type === 'rotation' ? 'Rotation' : 'Weekly';
+  return [optionLabel(GOALS, plan.goal), optionLabel(LEVELS, plan.level), scheduleLabel].filter(Boolean).join(' · ');
+}
 
 export default function ExploreScreen() {
   const t = useTheme();
@@ -73,6 +87,7 @@ export default function ExploreScreen() {
     const { data: newId, error } = await supabase.rpc('copy_plan', { source_plan_id: planId });
     setCopyingId(null);
     if (error) return showError(error, 'Could not copy the plan');
+    toast('success', 'Plan copied', 'It is now in your plans.');
     router.replace(`/plan/${newId}`); // straight to the copy's editor; "back" returns to the plan list
   }
 
@@ -88,21 +103,25 @@ export default function ExploreScreen() {
       keyExtractor={(p) => p.id}
       contentContainerStyle={{ padding: 20, gap: 12 }}
       ListHeaderComponent={
-        <View style={{ gap: 8 }}>
+        <View style={{ gap: 8, marginHorizontal: -20 }}>
           {filters.map((f, i) => (
-            <View key={i} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+            <ScrollView key={i} horizontal showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ gap: 8, paddingHorizontal: 20 }}>
               {f.items.map((o) => {
                 const selected = f.value === o.value;
                 return (
                   <Pressable key={o.label} onPress={() => f.set(o.value)}
                     accessibilityRole="radio" accessibilityState={{ selected }}
-                    style={{ paddingHorizontal: 12, minHeight: 36, justifyContent: 'center', borderRadius: 999,
-                      backgroundColor: selected ? t.accent : t.surface }}>
-                    <AppText variant="small" style={{ color: selected ? t.onAccent : t.text }}>{o.label}</AppText>
+                    style={{ paddingHorizontal: 14, paddingVertical: 9, borderRadius: 10, borderWidth: 1,
+                      borderColor: selected ? t.accent : t.line, backgroundColor: selected ? t.accent : 'transparent' }}>
+                    <AppText variant="small"
+                      style={{ color: selected ? t.onAccent : t.text, fontFamily: 'Inter_600SemiBold' }}>
+                      {o.label}
+                    </AppText>
                   </Pressable>
                 );
               })}
-            </View>
+            </ScrollView>
           ))}
         </View>
       }
@@ -114,12 +133,19 @@ export default function ExploreScreen() {
           .sort((a, b) => a.position - b.position);
         return (
           <Card>
-            {item.is_featured && <AppText variant="small" style={{ color: t.accent }}>FEATURED</AppText>}
-            <AppText variant="heading">{item.name}</AppText>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <AppText variant="heading" style={{ flexShrink: 1 }}>{item.name}</AppText>
+              {item.is_featured && (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 3,
+                  borderRadius: 8, backgroundColor: t.bg }}>
+                  <Ionicons name="star" size={11} color={t.accent} />
+                  <AppText variant="small" style={{ fontSize: 12, fontFamily: 'Inter_600SemiBold' }}>Featured</AppText>
+                </View>
+              )}
+            </View>
             {item.description && <AppText muted>{item.description}</AppText>}
-            <AppText variant="small" muted>
-              {item.schedule_type === 'rotation' ? 'Rotation' : 'Weekly'} · {days.map((d) => d.name).join(' → ')}
-            </AppText>
+            <AppText variant="small" muted>{planDetails(item)}</AppText>
+            <AppText variant="small" muted>{days.map((d) => d.name).join(' → ')}</AppText>
             <Button title="Copy to my plans" variant="outline"
               loading={copyingId === item.id} disabled={copyingId !== null} onPress={() => copy(item.id)} />
           </Card>

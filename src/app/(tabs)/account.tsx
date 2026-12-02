@@ -1,12 +1,13 @@
-import { useFocusEffect } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { AppText } from '@/components/AppText';
-import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { Screen } from '@/components/Screen';
 import { useAuth } from '@/context/AuthContext';
 import { showError } from '@/lib/errors';
+import { confirm, toast } from '@/lib/feedback';
 import { supabase } from '@/lib/supabase';
 import { ACCENTS, AccentKey, ThemeMode } from '@/theme/colors';
 import { useTheme, useThemeSettings } from '@/theme/ThemeContext';
@@ -24,6 +25,11 @@ function initials(name: string | null, email: string | undefined): string {
   return (email?.[0] ?? '?').toUpperCase();
 }
 
+/** Multi-line text as one line, for a short preview. */
+function toOneLine(text: string): string {
+  return text.replace(/\s+/g, ' ').trim();
+}
+
 export default function AccountScreen() {
   const t = useTheme();
   const { session } = useAuth();
@@ -31,30 +37,32 @@ export default function AccountScreen() {
   const [displayName, setDisplayName] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [clearing, setClearing] = useState(false);
+  const [agentInstructions, setAgentInstructions] = useState('');
   const email = session?.user.email;
 
   useFocusEffect(useCallback(() => {
     if (!session) return;
     supabase
       .from('profiles')
-      .select('display_name')
+      .select('display_name, agent_instructions')
       .eq('id', session.user.id)
       .single()
-      .then(({ data }) => setDisplayName(data?.display_name ?? null));
+      .then(({ data }) => {
+        setDisplayName(data?.display_name ?? null);
+        setAgentInstructions(toOneLine(data?.agent_instructions ?? ''));
+      });
   }, [session]));
 
-  function confirmDelete() {
-    Alert.alert('Delete account?', 'Delete your account and all your data? This cannot be undone.', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: deleteAccount },
-    ]);
+  async function confirmDelete() {
+    const isConfirmed = await confirm({ title: 'Delete account?', isDestructive: true, confirmText: 'Delete',
+      message: 'Your account and all your data will be deleted. This cannot be undone.' });
+    if (isConfirmed) deleteAccount();
   }
 
-  function confirmClearAgent() {
-    Alert.alert('Clear the agent chat?', 'All messages with the agent will be deleted.', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Clear', style: 'destructive', onPress: clearAgent },
-    ]);
+  async function confirmClearAgent() {
+    const isConfirmed = await confirm({ title: 'Clear the agent chat?', isDestructive: true, confirmText: 'Clear',
+      message: 'All messages with the agent will be deleted.' });
+    if (isConfirmed) clearAgent();
   }
 
   async function clearAgent() {
@@ -62,7 +70,8 @@ export default function AccountScreen() {
     setClearing(true);
     const { error } = await supabase.from('agent_messages').delete().eq('user_id', session.user.id);
     setClearing(false);
-    if (error) showError(error, 'Could not clear the chat');
+    if (error) return showError(error, 'Could not clear the chat');
+    toast('success', 'Chat cleared');
   }
 
   async function deleteAccount() {
@@ -89,9 +98,8 @@ export default function AccountScreen() {
   const buttonText = { fontFamily: 'Inter_600SemiBold', fontSize: 16 };
 
   return (
-    <Screen scroll={false}>
-      <View style={{ flex: 1, padding: 20, paddingBottom: 16, gap: 16 }}>
-        <AppText variant="title">Account</AppText>
+    <Screen scroll={false} title="Account">
+      <View style={{ flex: 1, padding: 20, paddingTop: 8, paddingBottom: 16, gap: 16 }}>
 
         {/* Profile */}
         <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
@@ -151,7 +159,28 @@ export default function AccountScreen() {
         </Card>
 
         {/* Agent */}
-        <Button title="Clear agent chat" variant="outline" onPress={confirmClearAgent} loading={clearing} />
+        <Card style={{ padding: 0, gap: 0 }}>
+          <Pressable onPress={() => router.push('/agent-settings')} accessibilityRole="button"
+            style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16,
+              opacity: pressed ? 0.6 : 1 })}>
+            <Ionicons name="sparkles-outline" size={20} color={t.text} />
+            <View style={{ flex: 1, gap: 2 }}>
+              <AppText style={{ fontFamily: 'Inter_600SemiBold' }}>Agent instructions</AppText>
+              <AppText variant="small" muted numberOfLines={1}>
+                {agentInstructions || 'Your goal, equipment, how the agent should answer'}
+              </AppText>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={t.muted} />
+          </Pressable>
+          <View style={{ height: 1, backgroundColor: t.line, marginHorizontal: 16 }} />
+          <Pressable onPress={confirmClearAgent} disabled={clearing} accessibilityRole="button"
+            style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16,
+              opacity: pressed || clearing ? 0.6 : 1 })}>
+            <Ionicons name="trash-outline" size={20} color={t.text} />
+            <AppText style={{ flex: 1, fontFamily: 'Inter_600SemiBold' }}>Clear agent chat</AppText>
+            {clearing && <ActivityIndicator color={t.muted} />}
+          </Pressable>
+        </Card>
 
         <View style={{ flex: 1 }} />
 

@@ -18,6 +18,7 @@ export default function TabsLayout() {
       <Tabs
       screenOptions={{
         headerShown: false,
+        tabBarHideOnKeyboard: true, // the tab bar would sit between the keyboard and the chat input
         sceneStyle: { backgroundColor: t.bg },
         tabBarStyle: { backgroundColor: t.surface, borderTopColor: t.line },
         tabBarActiveTintColor: t.accent,

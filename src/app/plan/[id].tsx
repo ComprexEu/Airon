@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Alert, Pressable, Switch, TextInput, View } from 'react-native';
+import { Pressable, Switch, TextInput, View } from 'react-native';
 import { AppText } from '@/components/AppText';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
@@ -9,6 +9,7 @@ import { Input } from '@/components/Input';
 import { Screen } from '@/components/Screen';
 import { useAuth } from '@/context/AuthContext';
 import { showError } from '@/lib/errors';
+import { confirm, toast } from '@/lib/feedback';
 import { supabase } from '@/lib/supabase';
 import { assignWeekdays } from '@/logic/weekdays';
 import { useTheme } from '@/theme/ThemeContext';
@@ -67,7 +68,7 @@ export default function PlanEditor() {
     if (plan?.schedule_type === 'weekly') {
       const taken = days.filter((d) => !d.is_rest).map((d) => d.day_of_week);
       dayOfWeek = [1, 2, 3, 4, 5, 6, 7].find((d) => !taken.includes(d)) ?? null;
-      if (dayOfWeek === null) return Alert.alert('Week is full', 'Every day of the week already has a workout.');
+      if (dayOfWeek === null) return toast('info', 'Week is full', 'Every day of the week already has a workout.');
     }
     const nextPosition = days.length ? Math.max(...days.map((d) => d.position)) + 1 : 0;
     const { error } = await supabase.from('plan_days').insert({
@@ -88,21 +89,17 @@ export default function PlanEditor() {
       .from('user_active_plans')
       .upsert({ user_id: userId, plan_id: id, started_on: todayLocal() });
     if (error) return showError(error, 'Could not set the active plan');
-    Alert.alert('Done', 'This is now your active plan.');
+    toast('success', 'Active plan set', 'You will see it on the Today tab.');
   }
 
-  function deletePlan() {
-    Alert.alert('Delete this plan?', 'This cannot be undone.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete', style: 'destructive',
-        onPress: async () => {
-          const { error } = await supabase.from('plans').delete().eq('id', id);
-          if (error) return showError(error, 'Could not delete the plan');
-          router.back();
-        },
-      },
-    ]);
+  async function deletePlan() {
+    const isConfirmed = await confirm({ title: 'Delete this plan?', message: 'This cannot be undone.',
+      confirmText: 'Delete', isDestructive: true });
+    if (!isConfirmed) return;
+    const { error } = await supabase.from('plans').delete().eq('id', id);
+    if (error) return showError(error, 'Could not delete the plan');
+    toast('success', 'Plan deleted');
+    router.back();
   }
 
   if (!plan) return null;
@@ -198,18 +195,13 @@ function DayCard({ day, weekly, takenWeekdays, onChange }: {
     onChange();
   }
 
-  function removeDay() {
-    Alert.alert(`Remove "${day.name}"?`, 'Its exercises will be removed too.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Remove', style: 'destructive',
-        onPress: async () => {
-          const { error } = await supabase.from('plan_days').delete().eq('id', day.id); // exercises go by cascade
-          if (error) showError(error, 'Could not remove the day');
-          onChange();
-        },
-      },
-    ]);
+  async function removeDay() {
+    const isConfirmed = await confirm({ title: `Remove "${day.name}"?`, message: 'Its exercises will be removed too.',
+      confirmText: 'Remove', isDestructive: true });
+    if (!isConfirmed) return;
+    const { error } = await supabase.from('plan_days').delete().eq('id', day.id); // exercises go by cascade
+    if (error) showError(error, 'Could not remove the day');
+    onChange();
   }
 
   async function updateExercise(rowId: string, changes: Partial<PlanDayExercise>) {

@@ -1,14 +1,20 @@
 import { Ionicons } from '@expo/vector-icons';
 import { FunctionsHttpError } from '@supabase/supabase-js';
-import { useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
-import { FlatList, KeyboardAvoidingView, Platform, Pressable, TextInput, TextInputInstance, View } from 'react-native';
+import { FlatList, KeyboardAvoidingView, Pressable, TextInput, TextInputInstance, View } from 'react-native';
 import { AppText } from '@/components/AppText';
 import { ProposalCard } from '@/components/ProposalCard';
 import { Screen } from '@/components/Screen';
 import { showError } from '@/lib/errors';
 import { supabase } from '@/lib/supabase';
 import { useTheme } from '@/theme/ThemeContext';
+
+const STARTER_QUESTIONS = [
+  'How is my training going?',
+  'Why is my progress stalling and what should I change?',
+  'Make me a new plan',
+];
 
 type Message = { id: string; role: 'user' | 'assistant'; content: string; proposal_id: string | null };
 
@@ -43,8 +49,9 @@ export default function AgentScreen() {
     if (prompt) setInput(prompt);
   }
 
-  async function send() {
-    const text = input.trim();
+  /** Sends the typed text, or `preset` when a starter question is tapped. */
+  async function send(preset?: string) {
+    const text = (preset ?? input).trim();
     if (!text || thinking) return;
     setInput('');
     // also clear the native field: on Android the keyboard can put back the word it was still suggesting
@@ -69,55 +76,101 @@ export default function AgentScreen() {
     load(); // fetch the saved messages together with any proposal
   }
 
+  const canSend = !thinking && input.trim() !== '';
+
   return (
-    <Screen scroll={false}>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <Screen
+      scroll={false}
+      title="Agent"
+      subtitle={thinking ? 'typing…' : 'your training coach'}
+      right={
+        <Pressable onPress={() => router.push('/agent-settings')} hitSlop={10}
+          accessibilityRole="button" accessibilityLabel="Agent instructions">
+          <Ionicons name="options-outline" size={22} color={t.muted} />
+        </Pressable>
+      }
+    >
+      {/* 'padding' on both systems: Android apps are edge-to-edge, so the window no longer shrinks for the keyboard */}
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
         <FlatList
           ref={listRef}
           data={messages}
           keyExtractor={(m) => m.id}
-          contentContainerStyle={{ padding: 20, gap: 10 }}
+          contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 16, paddingVertical: 8, gap: 10 }}
           keyboardShouldPersistTaps="handled"
           onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: true })}
-          ListHeaderComponent={<AppText variant="title">Agent</AppText>}
-          ListEmptyComponent={
-            <AppText muted>Ask about your plan, your progress or an exercise, or ask for a new plan.</AppText>
-          }
-          renderItem={({ item }) => {
-            const mine = item.role === 'user';
-            return (
-              <View style={{ alignSelf: mine ? 'flex-end' : 'flex-start', maxWidth: '85%', gap: 8 }}>
-                <View style={{ padding: 12, borderRadius: 16, backgroundColor: mine ? t.accent : t.surface }}>
-                  <AppText style={{ color: mine ? t.onAccent : t.text }}>{item.content}</AppText>
-                </View>
-                {item.proposal_id && <ProposalCard proposalId={item.proposal_id} />}
-              </View>
-            );
-          }}
-          ListFooterComponent={thinking ? <AppText muted>Agent is typing…</AppText> : undefined}
+          ListEmptyComponent={<StarterQuestions onAsk={send} />}
+          renderItem={({ item }) => <MessageBubble message={item} />}
+          ListFooterComponent={thinking ? <TypingBubble /> : undefined}
         />
 
-        <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8, padding: 12, borderTopWidth: 1, borderTopColor: t.line }}>
-          <TextInput
-            ref={inputRef}
-            value={input}
-            onChangeText={setInput}
-            placeholder="Write a message…"
-            placeholderTextColor={t.muted}
-            accessibilityLabel="Message"
-            multiline
-            maxLength={2000}
-            style={{ flex: 1, minHeight: 44, maxHeight: 120, borderRadius: 22, paddingHorizontal: 16, paddingVertical: 10,
-              backgroundColor: t.surface, color: t.text, fontFamily: 'Inter_400Regular', fontSize: 15 }}
-          />
-          <Pressable onPress={send} disabled={thinking || !input.trim()}
-            accessibilityRole="button" accessibilityLabel="Send"
-            style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: t.accent,
-              alignItems: 'center', justifyContent: 'center', opacity: thinking || !input.trim() ? 0.5 : 1 }}>
-            <Ionicons name="arrow-up" size={22} color={t.onAccent} />
-          </Pressable>
+        <View style={{ paddingHorizontal: 12, paddingTop: 6, paddingBottom: 10 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'flex-end', borderRadius: 24, backgroundColor: t.surface,
+            paddingLeft: 16, paddingRight: 5, paddingVertical: 5 }}>
+            <TextInput
+              ref={inputRef}
+              value={input}
+              onChangeText={setInput}
+              placeholder="Message the agent…"
+              placeholderTextColor={t.muted}
+              accessibilityLabel="Message"
+              multiline
+              maxLength={2000}
+              style={{ flex: 1, minHeight: 38, maxHeight: 120, paddingTop: 9, paddingBottom: 9, paddingRight: 8,
+                color: t.text, fontFamily: 'Inter_400Regular', fontSize: 15 }}
+            />
+            <Pressable onPress={() => send()} disabled={!canSend}
+              accessibilityRole="button" accessibilityLabel="Send"
+              style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: t.accent,
+                alignItems: 'center', justifyContent: 'center', opacity: canSend ? 1 : 0.4 }}>
+              <Ionicons name="arrow-up" size={20} color={t.onAccent} />
+            </Pressable>
+          </View>
         </View>
       </KeyboardAvoidingView>
     </Screen>
+  );
+}
+
+function StarterQuestions({ onAsk }: { onAsk: (question: string) => void }) {
+  const t = useTheme();
+  return (
+    <View style={{ flex: 1, justifyContent: 'center', gap: 12, paddingHorizontal: 4 }}>
+      <AppText muted style={{ textAlign: 'center' }}>
+        Ask about your plan, your progress or an exercise, or ask for a new plan.
+      </AppText>
+      {STARTER_QUESTIONS.map((question) => (
+        <Pressable key={question} onPress={() => onAsk(question)} accessibilityRole="button"
+          style={({ pressed }) => ({ padding: 14, borderRadius: 14, backgroundColor: t.surface,
+            opacity: pressed ? 0.6 : 1 })}>
+          <AppText variant="small">{question}</AppText>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
+function MessageBubble({ message }: { message: Message }) {
+  const t = useTheme();
+  const isMine = message.role === 'user';
+  return (
+    <View style={{ alignSelf: isMine ? 'flex-end' : 'flex-start', maxWidth: '85%', gap: 8 }}>
+      <View style={{ paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18,
+        borderBottomRightRadius: isMine ? 6 : 18, borderBottomLeftRadius: isMine ? 18 : 6,
+        backgroundColor: isMine ? t.accent : t.surface }}>
+        <AppText style={{ color: isMine ? t.onAccent : t.text, lineHeight: 21 }}>{message.content}</AppText>
+      </View>
+      {message.proposal_id && <ProposalCard proposalId={message.proposal_id} />}
+    </View>
+  );
+}
+
+function TypingBubble() {
+  const t = useTheme();
+  return (
+    <View style={{ alignSelf: 'flex-start', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18,
+      borderBottomLeftRadius: 6, backgroundColor: t.surface }}>
+      <AppText muted>•••</AppText>
+    </View>
   );
 }

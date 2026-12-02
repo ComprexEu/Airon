@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { Alert } from 'react-native';
 import { Link } from 'expo-router';
 import { showError } from '@/lib/errors';
+import { toast } from '@/lib/feedback';
 import { supabase } from '@/lib/supabase';
 import { Screen } from '@/components/Screen';
 import { AppText } from '@/components/AppText';
@@ -16,7 +16,7 @@ export default function RegisterScreen() {
 
   async function signUp() {
     if (password.length < 6) {
-      Alert.alert('Password too short', 'The password must be at least 6 characters long.');
+      toast('info', 'Password too short', 'The password must be at least 6 characters long.');
       return;
     }
     setLoading(true);

@@ -1,11 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { Pressable, ScrollView, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 import { LineChart } from 'react-native-gifted-charts';
 import { AppText } from '@/components/AppText';
 import { Card } from '@/components/Card';
 import { Screen } from '@/components/Screen';
+import { SearchBox } from '@/components/SearchBox';
 import { supabase } from '@/lib/supabase';
 import {
   best1RMPerDay, bestSet, chartableExercises, ExerciseOption, isPlateau, LoggedSet, monthRange, monthShort,
@@ -100,8 +101,7 @@ export default function ProgressScreen() {
   }));
 
   return (
-    <Screen>
-      <AppText variant="title">Progress</AppText>
+    <Screen title="Progress">
 
       {/* Workout count */}
       <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
@@ -114,18 +114,7 @@ export default function ProgressScreen() {
       ) : (
         <>
           {/* Search: type any exercise you have logged */}
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, height: 44, paddingHorizontal: 12,
-            borderRadius: 12, borderWidth: 1, borderColor: t.line, backgroundColor: t.surface }}>
-            <Ionicons name="search" size={16} color={t.muted} />
-            <TextInput value={query} onChangeText={setQuery} placeholder="Search your exercises"
-              placeholderTextColor={t.muted} autoCorrect={false}
-              style={{ flex: 1, color: t.text, fontFamily: 'Inter_400Regular', fontSize: 15 }} />
-            {query !== '' && (
-              <Pressable onPress={() => setQuery('')} hitSlop={10}>
-                <Ionicons name="close-circle" size={16} color={t.muted} />
-              </Pressable>
-            )}
-          </View>
+          <SearchBox value={query} onChangeText={setQuery} placeholder="Search your exercises" />
 
           {/* Exercise chips */}
           {noMatch && <AppText variant="small" muted>No logged exercise matches &quot;{query.trim()}&quot;.</AppText>}

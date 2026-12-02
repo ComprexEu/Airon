@@ -2,6 +2,7 @@ import { Inter_400Regular, Inter_600SemiBold, Inter_700Bold, useFonts } from '@e
 import { SplashScreen, Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
+import { FeedbackHost } from '@/components/FeedbackHost';
 import { AuthProvider } from '@/context/AuthContext';
 import { ThemeProvider, useIsLight, useTheme, useThemeSettings } from '@/theme/ThemeContext';
 
@@ -38,18 +39,23 @@ function RootNavigator() {
           contentStyle: { backgroundColor: t.bg }, // no white flash between screens in dark mode
           headerStyle: { backgroundColor: t.bg },
           headerTintColor: t.text,
-          headerTitleStyle: { fontFamily: 'Inter_600SemiBold' },
+          headerTitleStyle: { fontFamily: 'Inter_700Bold', fontSize: 19 },
+          headerTitleAlign: 'center', // same as the tab headers (Android puts it on the left by default)
+          headerShadowVisible: false,
         }}
       >
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="(auth)" />
         <Stack.Screen name="plan/[id]" options={{ headerShown: true, title: 'Edit plan' }} />
         <Stack.Screen name="explore" options={{ headerShown: true, title: 'Explore' }} />
+        <Stack.Screen name="new-plan" options={{ headerShown: true, title: 'New plan' }} />
+        <Stack.Screen name="agent-settings" options={{ headerShown: true, title: 'Agent instructions' }} />
         <Stack.Screen
           name="exercise-picker"
           options={{ headerShown: true, title: 'Choose exercise', presentation: 'modal' }}
         />
       </Stack>
+      <FeedbackHost />
     </>
   );
 }

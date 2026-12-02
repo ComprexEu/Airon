@@ -1,10 +1,11 @@
+import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { FlatList, Pressable, View } from 'react-native';
 import { AppText } from '@/components/AppText';
-import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { Screen } from '@/components/Screen';
+import { SearchBox } from '@/components/SearchBox';
 import { useAuth } from '@/context/AuthContext';
 import { showError } from '@/lib/errors';
 import { supabase } from '@/lib/supabase';
@@ -18,13 +19,12 @@ type PlanListItem = {
 };
 
 export default function PlansScreen() {
-  const t = useTheme();
   const { session } = useAuth();
   const userId = session?.user.id;
   const [plans, setPlans] = useState<PlanListItem[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
-  const [creating, setCreating] = useState(false);
 
   const load = useCallback(async () => {
     if (!userId) return;
@@ -46,51 +46,114 @@ export default function PlansScreen() {
   // Reload every time the screen comes back into focus (e.g. after editing a plan)
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
-  async function createPlan() {
-    setCreating(true);
-    const { data, error } = await supabase
-      .from('plans')
-      .insert({ name: 'New plan', schedule_type: 'rotation' })
-      .select('id')
-      .single();
-    setCreating(false);
-    if (error) return showError(error, 'Could not create the plan');
-    router.push(`/plan/${data.id}`); // straight to the editor
-  }
+  const visiblePlans = sortActiveFirst(filterByName(plans, query), activeId);
 
   return (
-    <Screen scroll={false}>
+    <Screen scroll={false} title="Plans">
       <FlatList
-        data={plans}
+        data={visiblePlans}
         keyExtractor={(p) => p.id}
-        contentContainerStyle={{ padding: 20, gap: 12 }}
+        contentContainerStyle={{ padding: 20, paddingTop: 8, gap: 10 }}
+        keyboardShouldPersistTaps="handled"
         refreshing={loading}
         onRefresh={load}
         ListHeaderComponent={
-          <View style={{ gap: 12, marginBottom: 4 }}>
-            <AppText variant="title">Plans</AppText>
-            <Button title="New plan" onPress={createPlan} loading={creating} />
-            <Button title="Explore plans" variant="outline" onPress={() => router.push('/explore')} />
+          <View style={{ gap: 16, marginBottom: 6 }}>
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <ActionTile icon="add" title="New plan" subtitle="Build your own" isPrimary
+                onPress={() => router.push('/new-plan')} />
+              <ActionTile icon="compass-outline" title="Explore" subtitle="Ready-made plans"
+                onPress={() => router.push('/explore')} />
+            </View>
+
+            {plans.length > 0 && (
+              <>
+                <SearchBox value={query} onChangeText={setQuery} placeholder="Search your plans" />
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 4 }}>
+                  <AppText variant="heading">Your plans</AppText>
+                  <AppText variant="small" muted>{countLabel(plans.length, 'plan')}</AppText>
+                </View>
+              </>
+            )}
           </View>
         }
         ListEmptyComponent={
-          loading ? undefined : <AppText muted>You have no plans yet. Create one or copy a featured plan.</AppText>
+          loading ? undefined : (
+            <AppText muted>
+              {plans.length === 0
+                ? 'You have no plans yet. Build your own or copy a ready-made one.'
+                : `No plan matches "${query.trim()}".`}
+            </AppText>
+          )
         }
-        renderItem={({ item }) => {
-          const active = item.id === activeId;
-          return (
-            <Pressable onPress={() => router.push(`/plan/${item.id}`)} accessibilityRole="button">
-              <Card style={{ borderWidth: 1.5, borderColor: active ? t.accent : 'transparent' }}>
-                {active && <AppText variant="small" style={{ color: t.accent }}>ACTIVE</AppText>}
-                <AppText variant="heading">{item.name}</AppText>
-                <AppText variant="small" muted>
-                  {item.schedule_type === 'rotation' ? 'Rotation' : 'Weekly'} · days: {item.plan_days[0]?.count ?? 0}
-                </AppText>
-              </Card>
-            </Pressable>
-          );
-        }}
+        renderItem={({ item }) => <PlanRow plan={item} isActive={item.id === activeId} />}
       />
     </Screen>
+  );
+}
+
+function filterByName(plans: PlanListItem[], query: string): PlanListItem[] {
+  const needle = query.trim().toLowerCase();
+  return needle ? plans.filter((p) => p.name.toLowerCase().includes(needle)) : plans;
+}
+
+function sortActiveFirst(plans: PlanListItem[], activeId: string | null): PlanListItem[] {
+  const isActive = (p: PlanListItem) => Number(p.id === activeId);
+  return [...plans].sort((a, b) => isActive(b) - isActive(a));
+}
+
+/** "1 day", "4 days" */
+function countLabel(count: number, noun: string): string {
+  return `${count} ${count === 1 ? noun : `${noun}s`}`;
+}
+
+function PlanRow({ plan, isActive }: { plan: PlanListItem; isActive: boolean }) {
+  const t = useTheme();
+  const isRotation = plan.schedule_type === 'rotation';
+  const details = [
+    isActive ? 'Active' : null,
+    isRotation ? 'Rotation' : 'Weekly',
+    countLabel(plan.plan_days[0]?.count ?? 0, 'day'),
+  ].filter(Boolean).join(' · ');
+
+  return (
+    <Pressable onPress={() => router.push(`/plan/${plan.id}`)} accessibilityRole="button">
+      {({ pressed }) => (
+        <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 12, opacity: pressed ? 0.7 : 1 }}>
+          <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: isActive ? t.accent : t.bg,
+            alignItems: 'center', justifyContent: 'center' }}>
+            <Ionicons name={isRotation ? 'repeat-outline' : 'calendar-outline'} size={20}
+              color={isActive ? t.onAccent : t.muted} />
+          </View>
+          <View style={{ flex: 1, gap: 3 }}>
+            <AppText numberOfLines={1} style={{ fontFamily: 'Inter_600SemiBold', fontSize: 16 }}>{plan.name}</AppText>
+            <AppText variant="small" muted>{details}</AppText>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={t.muted} />
+        </Card>
+      )}
+    </Pressable>
+  );
+}
+
+function ActionTile({ icon, title, subtitle, onPress, isPrimary = false }: {
+  icon: React.ComponentProps<typeof Ionicons>['name'];
+  title: string;
+  subtitle: string;
+  onPress: () => void;
+  isPrimary?: boolean;
+}) {
+  const t = useTheme();
+  const contentColor = isPrimary ? t.onAccent : t.text;
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={title}
+      style={({ pressed }) => ({ flex: 1, padding: 14, gap: 14, borderRadius: 16,
+        backgroundColor: isPrimary ? t.accent : t.surface, opacity: pressed ? 0.7 : 1 })}>
+      <Ionicons name={icon} size={22} color={contentColor} />
+      <View style={{ gap: 2 }}>
+        <AppText style={{ color: contentColor, fontFamily: 'Inter_600SemiBold' }}>{title}</AppText>
+        <AppText variant="small" style={{ color: contentColor, opacity: 0.75 }}>{subtitle}</AppText>
+      </View>
+    </Pressable>
   );
 }

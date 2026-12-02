@@ -1,12 +1,13 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Alert, FlatList, Pressable, View } from 'react-native';
+import { FlatList, Pressable, View } from 'react-native';
 import { AppText } from '@/components/AppText';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { Input } from '@/components/Input';
 import { useAuth } from '@/context/AuthContext';
 import { showError } from '@/lib/errors';
+import { toast } from '@/lib/feedback';
 import { supabase } from '@/lib/supabase';
 import { useTheme } from '@/theme/ThemeContext';
 import type { Exercise } from '@/types';
@@ -65,7 +66,7 @@ export default function ExercisePicker() {
 
   async function addCustom() {
     if (!userId || !query.trim()) return;
-    if (!customMuscle) return Alert.alert('Pick a muscle group', 'Choose which muscle group the exercise trains.');
+    if (!customMuscle) return toast('info', 'Pick a muscle group', 'Choose which muscle group the exercise trains.');
     const { data, error } = await supabase
       .from('exercises')
       .insert({ name: query.trim(), muscle_group: customMuscle, created_by: userId })
