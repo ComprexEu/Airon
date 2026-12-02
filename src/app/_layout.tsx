@@ -48,8 +48,8 @@ function RootNavigator() {
         <Stack.Screen name="(auth)" />
         <Stack.Screen name="plan/[id]" options={{ headerShown: true, title: 'Edit plan' }} />
         <Stack.Screen name="explore" options={{ headerShown: true, title: 'Explore' }} />
-        <Stack.Screen name="new-plan" options={{ headerShown: true, title: 'New plan' }} />
-        <Stack.Screen name="agent-settings" options={{ headerShown: true, title: 'Agent instructions' }} />
+        <Stack.Screen name="agent-settings" options={{ headerShown: true, title: 'Agent settings' }} />
+        <Stack.Screen name="edit-profile" options={{ headerShown: true, title: 'Edit profile' }} />
         <Stack.Screen
           name="exercise-picker"
           options={{ headerShown: true, title: 'Choose exercise', presentation: 'modal' }}

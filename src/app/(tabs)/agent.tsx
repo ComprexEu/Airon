@@ -85,7 +85,7 @@ export default function AgentScreen() {
       subtitle={thinking ? 'typing…' : 'your training coach'}
       right={
         <Pressable onPress={() => router.push('/agent-settings')} hitSlop={10}
-          accessibilityRole="button" accessibilityLabel="Agent instructions">
+          accessibilityRole="button" accessibilityLabel="Agent settings">
           <Ionicons name="options-outline" size={22} color={t.muted} />
         </Pressable>
       }

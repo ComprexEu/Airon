@@ -4,9 +4,10 @@ import { KeyboardAvoidingView, Pressable, ScrollView, TextInput, View } from 're
 import { AppText } from '@/components/AppText';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
+import { SettingsGroup, SettingsRow } from '@/components/SettingsList';
 import { useAuth } from '@/context/AuthContext';
 import { showError } from '@/lib/errors';
-import { toast } from '@/lib/feedback';
+import { confirm, toast } from '@/lib/feedback';
 import { supabase } from '@/lib/supabase';
 import { useTheme } from '@/theme/ThemeContext';
 
@@ -37,6 +38,7 @@ export default function AgentSettingsScreen() {
   const [savedInstructions, setSavedInstructions] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const [isClearing, setIsClearing] = useState(false);
   const hasChanges = instructions.trim() !== savedInstructions;
 
   useEffect(() => {
@@ -61,6 +63,21 @@ export default function AgentSettingsScreen() {
     setSavedInstructions(value);
     toast('success', 'Instructions saved', 'The agent will use them from the next message.');
     router.back();
+  }
+
+  async function confirmClearChat() {
+    const isConfirmed = await confirm({ title: 'Clear the chat?', isDestructive: true, confirmText: 'Clear',
+      message: 'All messages with the agent will be deleted. Your instructions stay.' });
+    if (isConfirmed) clearChat();
+  }
+
+  async function clearChat() {
+    if (!userId) return;
+    setIsClearing(true);
+    const { error } = await supabase.from('agent_messages').delete().eq('user_id', userId);
+    setIsClearing(false);
+    if (error) return showError(error, 'Could not clear the chat');
+    toast('success', 'Chat cleared');
   }
 
   return (
@@ -104,6 +121,12 @@ export default function AgentSettingsScreen() {
         {instructions !== '' && (
           <Button title="Clear" variant="outline" onPress={() => setInstructions('')} />
         )}
+
+        <AppText variant="heading" style={{ marginTop: 8 }}>Chat</AppText>
+        <SettingsGroup>
+          <SettingsRow icon="chatbubbles-outline" label="Clear chat" detail="Deletes all messages with the agent"
+            isDestructive isBusy={isClearing} onPress={confirmClearChat} />
+        </SettingsGroup>
       </ScrollView>
     </KeyboardAvoidingView>
   );
