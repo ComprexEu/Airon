@@ -1,12 +1,13 @@
 import { Ionicons } from '@expo/vector-icons';
-import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { router, Stack, useFocusEffect, useLocalSearchParams, usePreventRemove } from 'expo-router';
+import { useCallback, useRef, useState } from 'react';
 import { Pressable, Switch, TextInput, View } from 'react-native';
 import { AppText } from '@/components/AppText';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { Input } from '@/components/Input';
 import { Screen } from '@/components/Screen';
+import { SCHEDULE_TYPES, ScheduleType, ScheduleTypeOption } from '@/components/ScheduleTypeOption';
 import { useAuth } from '@/context/AuthContext';
 import { showError } from '@/lib/errors';
 import { confirm, toast } from '@/lib/feedback';
@@ -24,22 +25,27 @@ function todayLocal(): string {
 }
 
 export default function PlanEditor() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  // isNew: the plan was just made by "New plan" and stays a draft until "Create plan"
+  const { id, isNew } = useLocalSearchParams<{ id: string; isNew?: string }>();
   const { session } = useAuth();
   const userId = session?.user.id;
-  const t = useTheme();
   const [plan, setPlan] = useState<Plan | null>(null);
   const [days, setDays] = useState<DayWithExercises[]>([]);
   const [name, setName] = useState('');
+  const [isDraft, setIsDraft] = useState(isNew === '1');
+  const [isCreating, setIsCreating] = useState(false);
+  const hasLoadedName = useRef(false);
 
   const load = useCallback(async () => {
     const { data, error } = await supabase.from('plans').select(PLAN_WITH_DAYS).eq('id', id).single();
     if (error) return showError(error, 'Could not load the plan');
     const { plan_days, ...planRow } = data;
     setPlan(planRow);
-    setName(planRow.name);
+    // only on the first load: a reload after the exercise picker must not overwrite a name still being typed
+    if (!hasLoadedName.current) setName(isNew === '1' ? '' : planRow.name);
+    hasLoadedName.current = true;
     setDays(sortDays(plan_days));
-  }, [id]);
+  }, [id, isNew]);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
@@ -51,7 +57,7 @@ export default function PlanEditor() {
   }
 
   // Both types use the same days. Switching to weekly gives every training day a weekday first.
-  async function changeType(type: 'weekly' | 'rotation') {
+  async function changeType(type: ScheduleType) {
     if (!plan || plan.schedule_type === type) return;
     if (type === 'weekly') {
       for (const change of assignWeekdays(days)) {
@@ -102,6 +108,43 @@ export default function PlanEditor() {
     router.back();
   }
 
+  // Back button / swipe on a draft asks first, so no half-made plan is left behind
+  const disablePrevention = usePreventRemove(isDraft, ({ repeat }) => {
+    confirmDiscard(repeat);
+  });
+
+  async function confirmDiscard(leave: () => void) {
+    const isConfirmed = await confirm({ title: 'Discard this plan?', message: 'The plan has not been created yet.',
+      confirmText: 'Discard', isDestructive: true });
+    if (!isConfirmed) return;
+    const { error } = await supabase.from('plans').delete().eq('id', id); // days and exercises go by cascade
+    if (error) return showError(error, 'Could not discard the plan');
+    setIsDraft(false);
+    leave();
+  }
+
+  function leaveDraft() {
+    disablePrevention();
+    router.back();
+  }
+
+  async function createPlan() {
+    const trimmedName = name.trim();
+    if (!trimmedName) return toast('info', 'Name your plan', 'For example "Upper / Lower" or "Push Pull Legs".');
+    setIsCreating(true);
+    const { error } = await supabase.from('plans').update({ name: trimmedName }).eq('id', id);
+    setIsCreating(false);
+    if (error) return showError(error, 'Could not create the plan');
+    setIsDraft(false);
+    toast('success', 'Plan created', 'Set it as active to see it on the Today tab.');
+    leaveDraft();
+  }
+
+  function saveNameIfChanged() {
+    const trimmedName = name.trim();
+    if (!isDraft && trimmedName && trimmedName !== plan?.name) updatePlan({ name: trimmedName });
+  }
+
   if (!plan) return null;
   const weekly = plan.schedule_type === 'weekly';
   // Both types use the same days, only the view changes, so switching back and forth loses nothing.
@@ -124,30 +167,19 @@ export default function PlanEditor() {
 
   return (
     <Screen>
-      <Input label="Plan name" value={name} onChangeText={setName}
-        onEndEditing={() => name.trim() && name.trim() !== plan.name && updatePlan({ name: name.trim() })} />
+      <Stack.Screen options={{ title: isDraft ? 'New plan' : 'Edit plan' }} />
+      <Input label="Plan name" value={name} onChangeText={setName} placeholder="e.g. Upper / Lower"
+        maxLength={60} onEndEditing={saveNameIfChanged} />
 
-      {/* Plan type toggle */}
-      <View style={{ flexDirection: 'row', gap: 8 }}>
-        {(['rotation', 'weekly'] as const).map((type) => {
-          const selected = plan.schedule_type === type;
-          return (
-            <Pressable key={type} onPress={() => changeType(type)}
-              accessibilityRole="radio" accessibilityState={{ selected }}
-              style={{ flex: 1, minHeight: 44, padding: 12, borderRadius: 12, alignItems: 'center',
-                backgroundColor: selected ? t.accent : t.surface }}>
-              <AppText style={{ color: selected ? t.onAccent : t.text }}>
-                {type === 'rotation' ? 'Rotation' : 'Weekly'}
-              </AppText>
-            </Pressable>
-          );
-        })}
+      <View style={{ gap: 10 }}>
+        <AppText variant="small" muted>Type</AppText>
+        {SCHEDULE_TYPES.map((option) => (
+          <ScheduleTypeOption key={option.key} icon={option.icon} title={option.title} text={option.text}
+            isSelected={plan.schedule_type === option.key} onSelect={() => changeType(option.key)} />
+        ))}
       </View>
-      <AppText variant="small" muted>
-        {weekly
-          ? 'Each workout is on a fixed weekday. Days without a workout are rest days.'
-          : 'Days repeat in a loop in this order, whatever the weekday. Add rest days where you need them.'}
-      </AppText>
+
+      <AppText variant="heading" style={{ marginTop: 8 }}>Days</AppText>
 
       {shownDays.length === 0 && (
         <AppText muted>No days yet. Add a training day, then add exercises to it.</AppText>
@@ -176,8 +208,21 @@ export default function PlanEditor() {
           onValueChange={(on) => updatePlan({ visibility: on ? 'public' : 'private' })} />
       </View>
 
-      <Button title="Set as active" onPress={setActive} />
-      <Button title="Delete plan" variant="outline" onPress={deletePlan} />
+      {isDraft ? (
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <View style={{ flex: 1 }}>
+            <Button title="Discard" variant="outline" onPress={() => confirmDiscard(leaveDraft)} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Button title="Create plan" onPress={createPlan} loading={isCreating} />
+          </View>
+        </View>
+      ) : (
+        <>
+          <Button title="Set as active" onPress={setActive} />
+          <Button title="Delete plan" variant="outline" onPress={deletePlan} />
+        </>
+      )}
     </Screen>
   );
 }

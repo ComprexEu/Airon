@@ -25,6 +25,7 @@ export default function PlansScreen() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
+  const [isStartingPlan, setIsStartingPlan] = useState(false);
 
   const load = useCallback(async () => {
     if (!userId) return;
@@ -46,6 +47,25 @@ export default function PlansScreen() {
   // Reload every time the screen comes back into focus (e.g. after editing a plan)
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
+  // The editor saves every change right away, so it needs a real plan row. It opens as a draft:
+  // it is named on "Create plan" and deleted again when the user backs out.
+  async function startNewPlan() {
+    if (isStartingPlan) return;
+    setIsStartingPlan(true);
+    const { data, error } = await supabase
+      .from('plans')
+      .insert({ name: 'New plan', schedule_type: 'rotation' })
+      .select('id')
+      .single();
+    if (error) {
+      setIsStartingPlan(false);
+      return showError(error, 'Could not start a new plan');
+    }
+    await supabase.from('plan_days').insert({ plan_id: data.id, position: 0, name: 'Day 1', is_rest: false });
+    setIsStartingPlan(false);
+    router.push({ pathname: '/plan/[id]', params: { id: data.id, isNew: '1' } });
+  }
+
   const visiblePlans = sortActiveFirst(filterByName(plans, query), activeId);
 
   return (
@@ -61,7 +81,7 @@ export default function PlansScreen() {
           <View style={{ gap: 16, marginBottom: 6 }}>
             <View style={{ flexDirection: 'row', gap: 10 }}>
               <ActionTile icon="add" title="New plan" subtitle="Build your own" isPrimary
-                onPress={() => router.push('/new-plan')} />
+                onPress={startNewPlan} />
               <ActionTile icon="compass-outline" title="Explore" subtitle="Ready-made plans"
                 onPress={() => router.push('/explore')} />
             </View>
@@ -144,15 +164,18 @@ function ActionTile({ icon, title, subtitle, onPress, isPrimary = false }: {
   isPrimary?: boolean;
 }) {
   const t = useTheme();
-  const contentColor = isPrimary ? t.onAccent : t.text;
+  // Only the small icon square carries the accent, like the active plan in the list below
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={title}
       style={({ pressed }) => ({ flex: 1, padding: 14, gap: 14, borderRadius: 16,
-        backgroundColor: isPrimary ? t.accent : t.surface, opacity: pressed ? 0.7 : 1 })}>
-      <Ionicons name={icon} size={22} color={contentColor} />
+        backgroundColor: t.surface, opacity: pressed ? 0.7 : 1 })}>
+      <View style={{ width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center',
+        backgroundColor: isPrimary ? t.accent : t.bg }}>
+        <Ionicons name={icon} size={20} color={isPrimary ? t.onAccent : t.text} />
+      </View>
       <View style={{ gap: 2 }}>
-        <AppText style={{ color: contentColor, fontFamily: 'Inter_600SemiBold' }}>{title}</AppText>
-        <AppText variant="small" style={{ color: contentColor, opacity: 0.75 }}>{subtitle}</AppText>
+        <AppText style={{ fontFamily: 'Inter_600SemiBold' }}>{title}</AppText>
+        <AppText variant="small" muted>{subtitle}</AppText>
       </View>
     </Pressable>
   );
