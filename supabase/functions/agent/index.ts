@@ -6,7 +6,13 @@ import { createClient, SupabaseClient } from '@supabase/supabase-js';
 // Check the current Flash model name in Google AI Studio; it can be changed without
 // redeploying: npx supabase secrets set GEMINI_MODEL=...
 const MODEL = Deno.env.get('GEMINI_MODEL') ?? 'gemini-3.8-flash';
-const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`;
+// Optional second model (e.g. a "lite" Flash) used when the first one hits its limit or is overloaded.
+// It has its own free quota, so the agent keeps working: npx supabase secrets set GEMINI_FALLBACK_MODEL=...
+const FALLBACK_MODEL = Deno.env.get('GEMINI_FALLBACK_MODEL');
+const hasDistinctFallback = !!FALLBACK_MODEL && FALLBACK_MODEL !== MODEL;
+const MODELS = hasDistinctFallback ? [MODEL, FALLBACK_MODEL!] : [MODEL];
+const geminiUrl = (model: string) =>
+  `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 const HISTORY_LIMIT = 20; // earlier messages sent to the model as context
 const MAX_STEPS = 6; // model ↔ tools round trips per message
 
@@ -21,6 +27,11 @@ Rules:
   Never invent workouts, weights or plans the user does not have.
 - When the user asks for a plan or a change to a plan, ALWAYS call propose_plan.
   Do not only describe the plan in words. The user accepts or rejects the proposal in the app.
+- Before a NEW plan, check that you know the goal, days per week and equipment (from the user's
+  instructions, their existing plans or the chat). If one of them is missing, ask one short question first.
+- When you give advice about progress, name the exercise, the numbers you saw (weight × reps, dates)
+  and one concrete next step (e.g. "next week: 82.5 kg × 6").
+- Estimated 1RM in the app uses the Epley formula: weight × (1 + reps / 30), only for sets of at most 12 reps.
 - Before propose_plan, call search_exercises and use only exercise ids it returned.
 - To change an existing plan, pass its plan_id and the complete new list of days.
 - A weekly plan gives every training day a day_of_week (1 = Monday … 7 = Sunday) and has no rest days.
@@ -135,24 +146,93 @@ class GeminiError extends Error {
   }
 }
 
-async function callGemini(contents: Content[]): Promise<Content> {
-  const res = await fetch(GEMINI_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': Deno.env.get('GEMINI_API_KEY')! },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-      contents,
-      tools: TOOLS,
-    }),
+/** System prompt for one user: the base rules + today's date + the user's own instructions. */
+function buildSystemPrompt(name: string | null, instructions: string): string {
+  const now = new Date();
+  const weekday = now.toLocaleDateString('en-US', { weekday: 'long', timeZone: 'Europe/Warsaw' });
+  const today = now.toLocaleDateString('sv-SE', { timeZone: 'Europe/Warsaw' }); // YYYY-MM-DD
+  let prompt = `${SYSTEM_PROMPT}\n\nToday is ${weekday}, ${today}.`;
+  if (name) prompt += `\nThe user's name is ${name}.`;
+  if (instructions.trim()) {
+    prompt += `\n\nThe user wrote these instructions for you in the app settings. Follow them, `
+      + `unless they conflict with the rules above or with safety:\n"""\n${instructions.trim()}\n"""`;
+  }
+  return prompt;
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** When overloaded, Google can hold a request for about a minute before answering 503; we give up sooner. */
+const REQUEST_TIMEOUT_MS = 20_000;
+
+const MAX_OVERLOAD_RETRIES = 1;
+
+const isTimeout = (e: unknown) => e instanceof DOMException && e.name === 'TimeoutError';
+const isOverloaded = (status: number) => status === 503;
+/** 429 = our quota is used up, 503 = Google is overloaded; another model may still answer. */
+const isTemporaryFailure = (status: number) => status === 429 || isOverloaded(status);
+
+/** "No answer in time" is handled like "overloaded". */
+async function fetchGeminiOnce(model: string, body: string): Promise<Response> {
+  try {
+    return await fetch(geminiUrl(model), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': Deno.env.get('GEMINI_API_KEY')! },
+      body,
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+  } catch (e) {
+    if (!isTimeout(e)) throw e;
+    return new Response('timeout', { status: 503 });
+  }
+}
+
+async function requestGemini(model: string, body: string): Promise<Response> {
+  let res = await fetchGeminiOnce(model, body);
+  for (let retry = 0; retry < MAX_OVERLOAD_RETRIES && isOverloaded(res.status); retry++) {
+    await res.body?.cancel();
+    await sleep(1500);
+    res = await fetchGeminiOnce(model, body);
+  }
+  return res;
+}
+
+type ModelState = { model: number }; // index in MODELS
+
+const hasFallbackLeft = (state: ModelState) => state.model + 1 < MODELS.length;
+
+/** After a switch to the fallback the next steps stay on it, so one answer never mixes two models. */
+async function callGemini(contents: Content[], systemPrompt: string, state: ModelState): Promise<Content> {
+  const body = JSON.stringify({
+    systemInstruction: { parts: [{ text: systemPrompt }] },
+    contents,
+    tools: TOOLS,
   });
-  if (!res.ok) {
-    console.error('Gemini error', res.status, await res.text());
-    throw new GeminiError(res.status, `Gemini returned ${res.status}`);
+  let res = await requestGemini(MODELS[state.model], body);
+  while (!res.ok) {
+    console.error('Gemini error', MODELS[state.model], res.status, await res.text());
+    if (!isTemporaryFailure(res.status) || !hasFallbackLeft(state)) {
+      throw new GeminiError(res.status, `Gemini returned ${res.status}`);
+    }
+    state.model++;
+    res = await requestGemini(MODELS[state.model], body);
   }
   const data = await res.json();
   const content = data.candidates?.[0]?.content;
   if (!content?.parts) throw new GeminiError(502, 'Gemini returned no answer');
   return { role: 'model', parts: content.parts };
+}
+
+/** Both a used-up quota and an overloaded model pass after a while, so the user can try again. */
+function agentErrorResponse(e: unknown): Response {
+  if (e instanceof GeminiError && e.status === 429) {
+    return json({ error: 'The agent has used up its Gemini limit for now. Please try again later.' }, 429);
+  }
+  if (e instanceof GeminiError && isOverloaded(e.status)) {
+    return json({ error: 'The agent is overloaded right now. Please try again in a minute.' }, 503);
+  }
+  console.error(e);
+  return json({ error: 'The agent could not answer. Please try again.' }, 502);
 }
 
 // ---------- Tools: every query runs with the user's token, so RLS applies ----------
@@ -250,11 +330,15 @@ Deno.serve(async (req) => {
 
   // 2. Conversation so far (oldest first) + the new message
   // (role as a tie-breaker: older pairs were saved with the same time, the question goes before the answer)
-  const { data: history } = await db.from('agent_messages')
-    .select('role, content')
-    .order('created_at', { ascending: false })
-    .order('role', { ascending: true })
-    .limit(HISTORY_LIMIT);
+  const [{ data: history }, { data: profile }] = await Promise.all([
+    db.from('agent_messages')
+      .select('role, content')
+      .order('created_at', { ascending: false })
+      .order('role', { ascending: true })
+      .limit(HISTORY_LIMIT),
+    db.from('profiles').select('display_name, agent_instructions').eq('id', user.id).maybeSingle(),
+  ]);
+  const systemPrompt = buildSystemPrompt(profile?.display_name ?? null, profile?.agent_instructions ?? '');
   const contents: Content[] = (history ?? []).reverse().map((m) => ({
     role: m.role === 'assistant' ? 'model' : 'user',
     parts: [{ text: m.content }],
@@ -264,9 +348,10 @@ Deno.serve(async (req) => {
   // 3. Let the model call tools until it gives a text answer
   const found: { proposalId: string | null } = { proposalId: null }; // set by propose_plan
   let reply = '';
+  const modelState: ModelState = { model: 0 };
   try {
     for (let step = 0; step < MAX_STEPS; step++) {
-      const answer = await callGemini(contents);
+      const answer = await callGemini(contents, systemPrompt, modelState);
       contents.push(answer); // unchanged, so thought signatures go back to Gemini as required
 
       const calls = answer.parts.filter((p) => p.functionCall);
@@ -282,12 +367,7 @@ Deno.serve(async (req) => {
       contents.push({ role: 'user', parts: responses });
     }
   } catch (e) {
-    // 429 = our Gemini limit, 503 = the model is overloaded at Google; both pass after a while
-    if (e instanceof GeminiError && (e.status === 429 || e.status === 503)) {
-      return json({ error: 'The agent is overloaded right now. Please try again in a minute.' }, 429);
-    }
-    console.error(e);
-    return json({ error: 'The agent could not answer. Please try again.' }, 502);
+    return agentErrorResponse(e);
   }
   if (!reply) reply = found.proposalId ? 'Here is my proposal.' : 'Sorry, I could not finish the answer. Please try again.';
 

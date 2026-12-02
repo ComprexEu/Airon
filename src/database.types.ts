@@ -301,6 +301,7 @@ export type Database = {
       profiles: {
         Row: {
           accent: string
+          agent_instructions: string
           created_at: string
           display_name: string | null
           id: string
@@ -308,6 +309,7 @@ export type Database = {
         }
         Insert: {
           accent?: string
+          agent_instructions?: string
           created_at?: string
           display_name?: string | null
           id: string
@@ -315,6 +317,7 @@ export type Database = {
         }
         Update: {
           accent?: string
+          agent_instructions?: string
           created_at?: string
           display_name?: string | null
           id?: string
