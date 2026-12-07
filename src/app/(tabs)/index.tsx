@@ -10,6 +10,9 @@ import { Screen } from '@/components/Screen';
 import { showError } from '@/lib/errors';
 import { toast } from '@/lib/feedback';
 import { supabase } from '@/lib/supabase';
+import {
+  cleanIntInput, cleanWeightInput, isValidReps, isValidWeight, MAX_REPS, MAX_WEIGHT, parseWeight,
+} from '@/logic/limits';
 import { AdvanceMode, getCurrentDay, ScheduleType } from '@/logic/rotation';
 import { useTheme } from '@/theme/ThemeContext';
 import { DayWithExercises, Plan, sortDays } from '@/types';
@@ -176,7 +179,7 @@ export default function TodayScreen() {
             session_id: session.id,
             exercise_id: ex.exercise_id,
             set_number: i + 1,
-            weight: Number(s.weight.replace(',', '.')) || 0, // a Polish keyboard types 82,5
+            weight: parseWeight(s.weight), // a Polish keyboard types 82,5
             reps: parseInt(s.reps, 10) || 0,
           })),
       );
@@ -200,8 +203,15 @@ export default function TodayScreen() {
     const done = Object.values(entries).flat().filter((s) => s.done);
     if (done.length === 0) return toast('info', 'No sets', 'Tick at least one completed set.');
     // weight may be 0 (bodyweight exercises), reps may not
-    if (done.some((s) => !(parseInt(s.reps, 10) > 0))) {
+    if (done.some((s) => s.reps.trim() === '')) {
       return toast('info', 'Missing reps', 'Enter the number of reps for every ticked set.');
+    }
+    // The fields already block minus signs and long numbers; this also catches drafts saved before that
+    if (done.some((s) => !isValidReps(Number(s.reps)))) {
+      return toast('info', 'Check the reps', `Reps must be between 1 and ${MAX_REPS}.`);
+    }
+    if (done.some((s) => !isValidWeight(parseWeight(s.weight)))) {
+      return toast('info', 'Check the weight', `Weight must be between 0 and ${MAX_WEIGHT} kg.`);
     }
     saveSession(true);
   }
@@ -304,11 +314,11 @@ function SetRow({ index, entry, onChange }: {
       <AppText muted style={{ width: 20 }}>{index + 1}</AppText>
       <TextInput style={inputStyle} value={entry.weight} keyboardType="decimal-pad"
         placeholder="kg" placeholderTextColor={t.muted} accessibilityLabel={`Set ${index + 1} weight`}
-        onChangeText={(v) => onChange({ weight: v })} />
+        maxLength={6} onChangeText={(v) => onChange({ weight: cleanWeightInput(v) })} />
       <AppText muted>×</AppText>
       <TextInput style={inputStyle} value={entry.reps} keyboardType="number-pad"
         placeholder="reps" placeholderTextColor={t.muted} accessibilityLabel={`Set ${index + 1} reps`}
-        onChangeText={(v) => onChange({ reps: v })} />
+        maxLength={3} onChangeText={(v) => onChange({ reps: cleanIntInput(v) })} />
       <View style={{ flex: 1 }} />
       <Pressable
         onPress={() => onChange({ done: !entry.done })}

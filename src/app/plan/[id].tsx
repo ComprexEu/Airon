@@ -12,6 +12,7 @@ import { useAuth } from '@/context/AuthContext';
 import { showError } from '@/lib/errors';
 import { confirm, toast } from '@/lib/feedback';
 import { supabase } from '@/lib/supabase';
+import { cleanIntInput, MAX_PLAN_SETS, MAX_REPS } from '@/logic/limits';
 import { assignWeekdays } from '@/logic/weekdays';
 import { useTheme } from '@/theme/ThemeContext';
 import { DayWithExercises, Plan, PLAN_WITH_DAYS, PlanDay, PlanDayExercise, sortDays } from '@/types';
@@ -317,11 +318,11 @@ function DayCard({ day, weekly, takenWeekdays, onChange }: {
                 </Pressable>
               </View>
               <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
-                <NumberField label="Sets" value={row.sets} onSave={(v) => updateExercise(row.id, { sets: v })} />
+                <NumberField label="Sets" value={row.sets} max={MAX_PLAN_SETS} onSave={(v) => updateExercise(row.id, { sets: v })} />
                 <AppText muted>sets ×</AppText>
-                <NumberField label="Min reps" value={row.reps_min} onSave={(v) => updateExercise(row.id, { reps_min: v })} />
+                <NumberField label="Min reps" value={row.reps_min} max={MAX_REPS} onSave={(v) => updateExercise(row.id, { reps_min: v })} />
                 <AppText muted>–</AppText>
-                <NumberField label="Max reps" value={row.reps_max} onSave={(v) => updateExercise(row.id, { reps_max: v })} />
+                <NumberField label="Max reps" value={row.reps_max} max={MAX_REPS} onSave={(v) => updateExercise(row.id, { reps_max: v })} />
                 <AppText muted>reps</AppText>
               </View>
             </View>
@@ -336,7 +337,9 @@ function DayCard({ day, weekly, takenWeekdays, onChange }: {
 
 // Small number field. Keeps its own text while typing and saves when editing ends.
 // When the save fails (e.g. max reps lower than min reps) it goes back to the value from the database.
-function NumberField({ label, value, onSave }: { label: string; value: number; onSave: (v: number) => Promise<boolean> }) {
+function NumberField({ label, value, max, onSave }: {
+  label: string; value: number; max: number; onSave: (v: number) => Promise<boolean>;
+}) {
   const t = useTheme();
   const [text, setText] = useState(String(value));
   const [shown, setShown] = useState(value);
@@ -349,11 +352,15 @@ function NumberField({ label, value, onSave }: { label: string; value: number; o
   async function commit() {
     const n = parseInt(text, 10);
     if (!(n > 0)) return setText(String(value));
+    if (n > max) {
+      toast('info', 'Too high', `${label} can be at most ${max}.`);
+      return setText(String(value));
+    }
     if (n !== value && !(await onSave(n))) setText(String(value));
   }
 
   return (
-    <TextInput value={text} onChangeText={setText} onEndEditing={commit}
+    <TextInput value={text} onChangeText={(v) => setText(cleanIntInput(v))} onEndEditing={commit} maxLength={3}
       keyboardType="number-pad" selectTextOnFocus accessibilityLabel={label}
       style={{ width: 48, height: 40, borderRadius: 8, borderWidth: 1, borderColor: t.line,
         color: t.text, textAlign: 'center', fontFamily: 'Inter_400Regular' }} />
