@@ -1,4 +1,5 @@
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '@/theme/ThemeContext';
 
@@ -35,9 +36,11 @@ export function Screen({ children, scroll = true, title, subtitle, right }: Prop
         </View>
       )}
       {scroll ? (
-        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        // Scrolls the focused field above the keyboard (reps, weights, plan fields)
+        <KeyboardAwareScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled"
+          bottomOffset={24}>
           {children}
-        </ScrollView>
+        </KeyboardAwareScrollView>
       ) : (
         children
       )}

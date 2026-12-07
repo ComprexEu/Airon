@@ -2,6 +2,7 @@ import { Inter_400Regular, Inter_600SemiBold, Inter_700Bold, useFonts } from '@e
 import { SplashScreen, Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
+import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { FeedbackHost } from '@/components/FeedbackHost';
 import { AuthProvider } from '@/context/AuthContext';
 import { ThemeProvider, useIsLight, useTheme, useThemeSettings } from '@/theme/ThemeContext';
@@ -10,11 +11,13 @@ SplashScreen.preventAutoHideAsync(); // keep the splash screen until fonts are r
 
 export default function RootLayout() {
   return (
-    <ThemeProvider>
-      <AuthProvider>
-        <RootNavigator />
-      </AuthProvider>
-    </ThemeProvider>
+    <KeyboardProvider>
+      <ThemeProvider>
+        <AuthProvider>
+          <RootNavigator />
+        </AuthProvider>
+      </ThemeProvider>
+    </KeyboardProvider>
   );
 }
 
