@@ -2,7 +2,8 @@ import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { Pressable, TextInput, View } from 'react-native';
+import { Pressable, View } from 'react-native';
+import { ThemedTextInput } from '@/components/ThemedTextInput';
 import { AppText } from '@/components/AppText';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
@@ -312,11 +313,11 @@ function SetRow({ index, entry, onChange }: {
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
       <AppText muted style={{ width: 20 }}>{index + 1}</AppText>
-      <TextInput style={inputStyle} value={entry.weight} keyboardType="decimal-pad"
+      <ThemedTextInput style={inputStyle} value={entry.weight} keyboardType="decimal-pad"
         placeholder="kg" placeholderTextColor={t.muted} accessibilityLabel={`Set ${index + 1} weight`}
         maxLength={6} onChangeText={(v) => onChange({ weight: cleanWeightInput(v) })} />
       <AppText muted>×</AppText>
-      <TextInput style={inputStyle} value={entry.reps} keyboardType="number-pad"
+      <ThemedTextInput style={inputStyle} value={entry.reps} keyboardType="number-pad"
         placeholder="reps" placeholderTextColor={t.muted} accessibilityLabel={`Set ${index + 1} reps`}
         maxLength={3} onChangeText={(v) => onChange({ reps: cleanIntInput(v) })} />
       <View style={{ flex: 1 }} />

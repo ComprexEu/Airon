@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, Stack, useFocusEffect, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
-import { Pressable, Switch, TextInput, View } from 'react-native';
+import { Pressable, Switch, View } from 'react-native';
+import { ThemedTextInput } from '@/components/ThemedTextInput';
 import { AppText } from '@/components/AppText';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
@@ -26,6 +27,7 @@ function todayLocal(): string {
 }
 
 export default function PlanEditor() {
+  const t = useTheme();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { session } = useAuth();
   const userId = session?.user.id;
@@ -208,7 +210,11 @@ export default function PlanEditor() {
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
         <AppText>Public plan</AppText>
         <Switch value={plan.visibility === 'public'} accessibilityLabel="Public plan"
-          onValueChange={(on) => updatePlan({ visibility: on ? 'public' : 'private' })} />
+          onValueChange={(on) => updatePlan({ visibility: on ? 'public' : 'private' })}
+          // the accent color instead of the system blue / green
+          trackColor={{ false: t.line, true: t.accent }}
+          thumbColor={plan.visibility === 'public' ? t.onAccent : '#FFFFFF'}
+          ios_backgroundColor={t.line} />
       </View>
 
       {isDraft ? (
@@ -268,7 +274,7 @@ function DayCard({ day, weekly, takenWeekdays, onChange }: {
   return (
     <Card>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-        <TextInput defaultValue={day.name} accessibilityLabel="Day name"
+        <ThemedTextInput defaultValue={day.name} accessibilityLabel="Day name"
           onEndEditing={(e) => {
             const text = e.nativeEvent.text.trim();
             if (text && text !== day.name) updateDay({ name: text });
@@ -360,7 +366,7 @@ function NumberField({ label, value, max, onSave }: {
   }
 
   return (
-    <TextInput value={text} onChangeText={(v) => setText(cleanIntInput(v))} onEndEditing={commit} maxLength={3}
+    <ThemedTextInput value={text} onChangeText={(v) => setText(cleanIntInput(v))} onEndEditing={commit} maxLength={3}
       keyboardType="number-pad" selectTextOnFocus accessibilityLabel={label}
       style={{ width: 48, height: 40, borderRadius: 8, borderWidth: 1, borderColor: t.line,
         color: t.text, textAlign: 'center', fontFamily: 'Inter_400Regular' }} />

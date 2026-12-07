@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
-import { Pressable, TextInput, View } from 'react-native';
+import { Pressable, View } from 'react-native';
+import { ThemedTextInput } from './ThemedTextInput';
 import { useTheme } from '@/theme/ThemeContext';
 
 type Props = { value: string; onChangeText: (text: string) => void; placeholder: string };
@@ -11,7 +12,7 @@ export function SearchBox({ value, onChangeText, placeholder }: Props) {
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, height: 44, paddingHorizontal: 12,
       borderRadius: 12, borderWidth: 1, borderColor: t.line, backgroundColor: t.surface }}>
       <Ionicons name="search" size={16} color={t.muted} />
-      <TextInput value={value} onChangeText={onChangeText} placeholder={placeholder}
+      <ThemedTextInput value={value} onChangeText={onChangeText} placeholder={placeholder}
         placeholderTextColor={t.muted} autoCorrect={false} accessibilityLabel={placeholder}
         style={{ flex: 1, color: t.text, fontFamily: 'Inter_400Regular', fontSize: 15 }} />
       {value !== '' && (

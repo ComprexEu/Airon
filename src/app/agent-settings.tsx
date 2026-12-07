@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Pressable, ScrollView, View } from 'react-native';
+import { ThemedTextInput } from '@/components/ThemedTextInput';
 import { AppText } from '@/components/AppText';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
@@ -88,7 +89,7 @@ export default function AgentSettingsScreen() {
         </AppText>
 
         <Card style={{ gap: 8 }}>
-          <TextInput
+          <ThemedTextInput
             value={instructions}
             onChangeText={setInstructions}
             editable={!isLoading}

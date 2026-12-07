@@ -2,7 +2,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { FunctionsHttpError } from '@supabase/supabase-js';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
-import { FlatList, KeyboardAvoidingView, Pressable, TextInput, TextInputInstance, View } from 'react-native';
+import { FlatList, KeyboardAvoidingView, Pressable, TextInputInstance, View } from 'react-native';
+import { ThemedTextInput } from '@/components/ThemedTextInput';
 import { AppText } from '@/components/AppText';
 import { ProposalCard } from '@/components/ProposalCard';
 import { Screen } from '@/components/Screen';
@@ -107,7 +108,7 @@ export default function AgentScreen() {
         <View style={{ paddingHorizontal: 12, paddingTop: 6, paddingBottom: 10 }}>
           <View style={{ flexDirection: 'row', alignItems: 'flex-end', borderRadius: 24, backgroundColor: t.surface,
             paddingLeft: 16, paddingRight: 5, paddingVertical: 5 }}>
-            <TextInput
+            <ThemedTextInput
               ref={inputRef}
               value={input}
               onChangeText={setInput}

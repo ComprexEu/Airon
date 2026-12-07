@@ -1,4 +1,5 @@
-import { TextInput, TextInputProps, View } from 'react-native';
+import { TextInputProps, View } from 'react-native';
+import { ThemedTextInput } from './ThemedTextInput';
 import { useTheme } from '@/theme/ThemeContext';
 import { AppText } from './AppText';
 
@@ -9,7 +10,7 @@ export function Input({ label, style, ...rest }: TextInputProps & { label: strin
       <AppText variant="small" muted>
         {label}
       </AppText>
-      <TextInput
+      <ThemedTextInput
         placeholderTextColor={t.muted}
         accessibilityLabel={label}
         style={[
