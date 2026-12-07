@@ -1,10 +1,9 @@
 import { useState } from 'react';
-import { Link } from 'expo-router';
 import { showError } from '@/lib/errors';
 import { toast } from '@/lib/feedback';
 import { supabase } from '@/lib/supabase';
 import { Screen } from '@/components/Screen';
-import { AppText } from '@/components/AppText';
+import { AuthHeader, AuthSwitchLink } from '@/components/AuthParts';
 import { Input } from '@/components/Input';
 import { Button } from '@/components/Button';
 
@@ -30,9 +29,9 @@ export default function RegisterScreen() {
   }
 
   return (
-    <Screen>
-      <AppText variant="title">Create account</AppText>
-      <Input label="Name" value={name} onChangeText={setName} />
+    <Screen centered>
+      <AuthHeader title="Create account" subtitle="Plan your training and track your progress." />
+      <Input label="Name" value={name} onChangeText={setName} autoCapitalize="words" autoComplete="name" />
       <Input
         label="Email"
         value={email}
@@ -41,11 +40,10 @@ export default function RegisterScreen() {
         keyboardType="email-address"
         autoComplete="email"
       />
-      <Input label="Password" value={password} onChangeText={setPassword} secureTextEntry />
+      <Input label="Password" value={password} onChangeText={setPassword} secureTextEntry
+        autoComplete="new-password" placeholder="At least 6 characters" />
       <Button title="Sign up" onPress={signUp} loading={loading} />
-      <Link href="/login">
-        <AppText muted>Already have an account? Sign in</AppText>
-      </Link>
+      <AuthSwitchLink href="/login" question="Already have an account?" action="Sign in" />
     </Screen>
   );
 }

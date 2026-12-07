@@ -1,9 +1,8 @@
 import { useState } from 'react';
-import { Link } from 'expo-router';
 import { showError } from '@/lib/errors';
 import { supabase } from '@/lib/supabase';
 import { Screen } from '@/components/Screen';
-import { AppText } from '@/components/AppText';
+import { AuthHeader, AuthSwitchLink } from '@/components/AuthParts';
 import { Input } from '@/components/Input';
 import { Button } from '@/components/Button';
 
@@ -21,9 +20,8 @@ export default function LoginScreen() {
   }
 
   return (
-    <Screen>
-      <AppText variant="title">Airon</AppText>
-      <AppText muted>Sign in to see your plans.</AppText>
+    <Screen centered>
+      <AuthHeader title="Welcome back" subtitle="Sign in to see your plans." />
       <Input
         label="Email"
         value={email}
@@ -32,11 +30,10 @@ export default function LoginScreen() {
         keyboardType="email-address"
         autoComplete="email"
       />
-      <Input label="Password" value={password} onChangeText={setPassword} secureTextEntry />
+      <Input label="Password" value={password} onChangeText={setPassword} secureTextEntry
+        autoComplete="current-password" returnKeyType="go" onSubmitEditing={signIn} />
       <Button title="Sign in" onPress={signIn} loading={loading} />
-      <Link href="/register">
-        <AppText muted>No account yet? Sign up</AppText>
-      </Link>
+      <AuthSwitchLink href="/register" question="No account yet?" action="Sign up" />
     </Screen>
   );
 }
