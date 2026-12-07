@@ -10,7 +10,7 @@ import { useAuth } from '@/context/AuthContext';
 import { showError } from '@/lib/errors';
 import { confirm } from '@/lib/feedback';
 import { supabase } from '@/lib/supabase';
-import { monthShort } from '@/logic/progress';
+import { weekStreak } from '@/logic/stats';
 import { ACCENTS, AccentKey, ThemeMode } from '@/theme/colors';
 import { useTheme, useThemeSettings } from '@/theme/ThemeContext';
 
@@ -20,18 +20,13 @@ const MODES: { key: ThemeMode; label: string }[] = [
   { key: 'system', label: 'System' },
 ];
 
-type Stats = { workouts: number; sets: number; memberSince: string };
+type Stats = { workouts: number; sets: number; weekStreak: number };
 
 /** "Demo User" -> "DU"; no name -> first letter of the e-mail. */
 function initials(name: string | null, email: string | undefined): string {
   const words = (name ?? '').trim().split(/\s+/).filter(Boolean);
   if (words.length > 0) return words.slice(0, 2).map((w) => w[0]).join('').toUpperCase();
   return (email?.[0] ?? '?').toUpperCase();
-}
-
-/** '2026-11-03T…' -> 'Nov 2026' */
-function monthAndYear(isoDate: string): string {
-  return `${monthShort(isoDate.slice(0, 10))} ${isoDate.slice(0, 4)}`;
 }
 
 export default function AccountScreen() {
@@ -44,14 +39,23 @@ export default function AccountScreen() {
   useFocusEffect(useCallback(() => {
     if (!userId) return;
     async function loadProfileAndStats(id: string) {
+      // A workout is a session with at least one set: "Rested – next" also saves a session, but a rest day is not a workout
       const [profile, workouts, sets] = await Promise.all([
-        supabase.from('profiles').select('display_name, created_at').eq('id', id).single(),
-        supabase.from('workout_sessions').select('*', { count: 'exact', head: true }),
+        supabase.from('profiles').select('display_name').eq('id', id).single(),
+        supabase.from('workout_sessions')
+          .select('started_at, workout_sets!inner(id)', { count: 'exact' })
+          .order('started_at', { ascending: false })
+          .limit(1, { referencedTable: 'workout_sets' }) // one set id per session is enough to know it had sets
+          .limit(500), // the newest 500 workouts are plenty for the streak
         supabase.from('workout_sets').select('*', { count: 'exact', head: true }),
       ]);
       if (profile.error) return showError(profile.error, 'Could not load your profile');
       setDisplayName(profile.data.display_name);
-      setStats({ workouts: workouts.count ?? 0, sets: sets.count ?? 0, memberSince: monthAndYear(profile.data.created_at) });
+      setStats({
+        workouts: workouts.count ?? 0,
+        sets: sets.count ?? 0,
+        weekStreak: weekStreak((workouts.data ?? []).map((w) => w.started_at)),
+      });
     }
     loadProfileAndStats(userId);
   }, [userId]));
@@ -119,7 +123,7 @@ function StatsCard({ stats }: { stats: Stats }) {
   const items = [
     { value: String(stats.workouts), label: 'Workouts' },
     { value: String(stats.sets), label: 'Sets' },
-    { value: stats.memberSince, label: 'Joined' },
+    { value: `${stats.weekStreak} ${stats.weekStreak === 1 ? 'week' : 'weeks'}`, label: 'Streak' },
   ];
   return (
     // gap 0: Card's default gap would sit before each divider and push the columns off-center
