@@ -7,12 +7,16 @@ import { AppText } from '@/components/AppText';
 import { Card } from '@/components/Card';
 import { Screen } from '@/components/Screen';
 import { SearchBox } from '@/components/SearchBox';
+import { showError } from '@/lib/errors';
 import { supabase } from '@/lib/supabase';
 import {
-  best1RMPerDay, bestSet, chartableExercises, ExerciseOption, isPlateau, LoggedSet, monthRange, monthShort,
+  best1RMPerWorkout, bestSet, chartableExercises, chartEndDates, ExerciseOption, isDip, isPlateau, LoggedSet,
   visibleOptions,
 } from '@/logic/progress';
 import { useTheme } from '@/theme/ThemeContext';
+
+/** Size of a chart point: dataPointsRadius 4 -> 8 px. */
+const DOT_SIZE = 8;
 
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
 
@@ -22,7 +26,8 @@ export default function ProgressScreen() {
   const [options, setOptions] = useState<ExerciseOption[]>([]);
   const [selected, setSelected] = useState<ExerciseOption | null>(null);
   const [query, setQuery] = useState('');
-  const [sets, setSets] = useState<LoggedSet[]>([]);
+  // sets remember which exercise they belong to, so the old exercise's sets are never drawn for a new one
+  const [loaded, setLoaded] = useState<{ exerciseId: string; sets: LoggedSet[] } | null>(null);
   const [volume, setVolume] = useState<{ group: string; perWeek: number }[]>([]);
   const [chartWidth, setChartWidth] = useState(0);
 
@@ -37,7 +42,7 @@ export default function ProgressScreen() {
 
     const { data } = await supabase
       .from('workout_sets')
-      .select('exercise_id, weight, reps, created_at, exercises(name, muscle_group)')
+      .select('exercise_id, session_id, weight, reps, created_at, exercises(name, muscle_group)')
       .order('created_at', { ascending: false })
       .limit(1000);
     const recent = data ?? [];
@@ -72,17 +77,26 @@ export default function ProgressScreen() {
   useFocusEffect(useCallback(() => { loadSummary(); }, []));
 
   // All sets of the selected exercise, oldest first
+  // (an answer for an exercise that is no longer selected is ignored, so a fast switch cannot show the wrong chart)
+  const selectedId = selected?.id;
   useEffect(() => {
-    if (!selected) return;
+    if (!selectedId) return;
+    let isCurrent = true;
     supabase
       .from('workout_sets')
-      .select('weight, reps, created_at')
-      .eq('exercise_id', selected.id)
+      .select('session_id, weight, reps, created_at')
+      .eq('exercise_id', selectedId)
       .order('created_at')
-      .then(({ data }) => setSets(data ?? []));
-  }, [selected]);
+      .then(({ data, error }) => {
+        if (!isCurrent) return;
+        if (error) showError(error, 'Could not load the chart');
+        setLoaded({ exerciseId: selectedId, sets: data ?? [] });
+      });
+    return () => { isCurrent = false; };
+  }, [selectedId]);
+  const sets = loaded && loaded.exerciseId === selectedId ? loaded.sets : [];
 
-  const points = best1RMPerDay(sets);
+  const points = best1RMPerWorkout(sets);
   const best = bestSet(sets);
   const plateau = isPlateau(points);
   const maxVolume = Math.max(1, ...volume.map((v) => v.perWeek));
@@ -94,11 +108,21 @@ export default function ProgressScreen() {
   const low = Math.min(...values);
   const high = Math.max(...values);
   const base = Math.max(0, Math.floor(low - Math.max(high - low, 10) * 0.3));
+  // a point lower than the one before is hollow: a step back stands out from the progress
+  const dips = isDip(points);
   const chartData = points.map((p, i) => ({
     value: p.value - base,
-    // month name only under the first point of each month
-    label: i === 0 || monthShort(p.date) !== monthShort(points[i - 1].date) ? monthShort(p.date) : '',
+    ...(dips[i] && {
+      dataPointWidth: DOT_SIZE,
+      dataPointHeight: DOT_SIZE, // same size as the custom point, so the chart centers it on the line
+      customDataPoint: () => (
+        <View style={{ width: DOT_SIZE, height: DOT_SIZE, borderRadius: DOT_SIZE / 2, borderWidth: 2,
+          borderColor: t.accent, backgroundColor: t.surface }} />
+      ),
+    }),
   }));
+  // dates under the two ends of the chart instead of a label under every point, which would not fit
+  const endDates = chartEndDates(points);
 
   return (
     <Screen title="Progress">
@@ -138,44 +162,63 @@ export default function ProgressScreen() {
           <Card style={{ gap: 14 }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
               <View style={{ flex: 1, gap: 4 }}>
-                <AppText variant="title" style={{ fontSize: 26 }}>{best ? `${best.value} kg` : '–'}</AppText>
-                <AppText variant="small" muted>
-                  best estimated 1RM{best ? ` · best set ${best.weight} kg × ${best.reps}` : ''}
+                {/* the exercise name, so it is clear which exercise the best set belongs to */}
+                <AppText variant="small" muted numberOfLines={1} style={{ fontFamily: 'Inter_600SemiBold' }}>
+                  {selected?.name}
                 </AppText>
+                <AppText variant="title" style={{ fontSize: 26 }}>{best ? `${best.value} kg` : '–'}</AppText>
+                {/* two lines: in one the best set did not fit next to the workout count and broke mid-way */}
+                <AppText variant="small" muted numberOfLines={1}>best estimated 1RM</AppText>
+                {best && (
+                  <AppText variant="small" muted numberOfLines={1}>best set {best.weight} kg × {best.reps}</AppText>
+                )}
               </View>
-              <AppText variant="small" muted>{monthRange(points)}</AppText>
+              {points.length > 0 && (
+                <AppText variant="small" muted>{points.length} {points.length === 1 ? 'workout' : 'workouts'}</AppText>
+              )}
             </View>
 
             <View onLayout={(e) => setChartWidth(e.nativeEvent.layout.width)}>
               {selected && !selected.chartable ? (
                 <AppText muted>
-                  No 1RM chart for this exercise yet. It needs sets with weight and at most 12 reps on at least 2 days.
+                  No 1RM chart for this exercise yet. It needs sets with weight and at most 12 reps in at least 2 workouts.
                 </AppText>
               ) : points.length >= 2 && chartWidth > 0 ? (
-                <LineChart
-                  data={chartData}
-                  width={chartWidth - 8}
-                  height={150}
-                  adjustToWidth
-                  initialSpacing={4}
-                  endSpacing={4}
-                  areaChart
-                  color={t.accent}
-                  thickness={2}
-                  startFillColor={t.accent}
-                  endFillColor={t.accent}
-                  startOpacity={0.25}
-                  endOpacity={0}
-                  dataPointsColor={t.accent}
-                  dataPointsRadius={4}
-                  hideRules
-                  hideYAxisText
-                  yAxisLabelWidth={0}
-                  yAxisThickness={0}
-                  xAxisColor={t.line}
-                  xAxisLabelTextStyle={{ color: t.muted, fontSize: 11 }}
-                  disableScroll
-                />
+                <>
+                  <LineChart
+                    // a new chart for every exercise and data size: the library does not always
+                    // recalculate the spacing when the number of points changes
+                    key={`${selectedId}-${chartData.length}-${chartWidth}`}
+                    data={chartData}
+                    width={chartWidth - 8}
+                    height={150}
+                    adjustToWidth
+                    initialSpacing={4}
+                    endSpacing={4}
+                    areaChart
+                    color={t.accent}
+                    thickness={2}
+                    startFillColor={t.accent}
+                    endFillColor={t.accent}
+                    startOpacity={0.25}
+                    endOpacity={0}
+                    dataPointsColor={t.accent}
+                    dataPointsRadius={DOT_SIZE / 2}
+                    hideRules
+                    hideYAxisText
+                    yAxisLabelWidth={0}
+                    yAxisThickness={0}
+                    xAxisColor={t.line}
+                    xAxisLabelsHeight={0}
+                    disableScroll
+                  />
+                  {endDates && (
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 6 }}>
+                      <AppText variant="small" muted>{endDates.start}</AppText>
+                      {endDates.end && <AppText variant="small" muted>{endDates.end}</AppText>}
+                    </View>
+                  )}
+                </>
               ) : (
                 <AppText muted>At least two workouts are needed to draw a chart.</AppText>
               )}
